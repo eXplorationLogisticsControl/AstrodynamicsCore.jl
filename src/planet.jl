@@ -5,7 +5,8 @@
 
 Simple Keplerian planet model with constant `μ`, epoch `t0`, and initial state `rv0`.
 
-The orbital period is inferred from `rv0` and stored in `planet.period`.
+The orbital period is inferred from `rv0` and stored in `planet.period`
+(`Inf` for parabolic or hyperbolic states).
 """
 mutable struct Planet
     μ::Real
@@ -18,7 +19,7 @@ mutable struct Planet
         # compute period
         r, v = norm(rv0[1:3]), norm(rv0[4:6])
         a = (r * μ) / (2*μ - r*v^2)
-        period = 2π * sqrt(a^3 / μ)
+        period = a > 0 ? 2π * sqrt(a^3 / μ) : Inf
         new(μ, t0, rv0, period, name)
     end
 end
@@ -38,6 +39,5 @@ end
 Propagate `planet` to time `t` and return the inertial state `[r; v]`.
 """
 function eph(planet::Planet, t::Real)
-    Δt = t - planet.t0
-    return propagate_lagrangian(planet.μ, planet.rv0, planet.t0, Δt)
+    return propagate_lagrangian(planet.μ, planet.rv0, planet.t0, t)
 end

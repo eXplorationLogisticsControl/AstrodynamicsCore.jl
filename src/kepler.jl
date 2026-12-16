@@ -29,7 +29,7 @@ function hypertrig_c(z, epsilon::Real=1e-6)
     if z > epsilon
         c = (1.0 - cos(sqrt(z))) / z
     elseif z < -epsilon
-        c = (cosh(-z) - 1) / (-z)
+        c = (cosh(sqrt(-z)) - 1) / (-z)
     else
         c = 1/2 - z/24 + z^2/720 - z^3/40320
     end
@@ -138,7 +138,7 @@ function der_stm_coefs(
     c33 =
         -3 * v0 * u2 / (alpha * r * r0^2) +
         v0 / (alpha * r^2 * r0^2) *
-        (4 * sigma0 * u1 * u2 + r0 * (u0 * u2 + u1^2) - 3 * (u1 * u3 + u2^2)) -
+        (4 * sigma0 * u1 * u2 + r0 * (u0 * u2 + u1^2) + 3 * (u1 * u3 + u2^2)) -
         sigma * v0 * u2 / (alpha * r^3 * r0^2) * (r0 * u1 + 2 * sigma0 * u2 + 3 * u3) +
         v0 / r^3 * (r * (u0 * u2 + u1^2) - sigma * u1 * u2)
     c34 = v0^2 / (r^3 * sqrt(mu)) * (2 * r * u1 * u2 - sigma * u2^2)
@@ -160,32 +160,35 @@ end
 
 
 """
-    propagate_lagrangian(mu::Float64, state0::Vector{Float64}, t0::Float64, t::Float64, tol::Float64=1e-12, maxiter::Int=10)
+    propagate_lagrangian(mu, state0, t0, t, tol=1e-14, maxiter=20, verbose=false, stm=false)
 
 Function computes position at some future time t, via Keplerian time-propagation with G. Der formulation
 
 # Arguments
-    - `mu::Float64`: gravitational parameter
+    - `mu::Real`: gravitational parameter
     - `state0::Array{<:Real, 1}`: initial state [x,y,z,vx,vy,vz]
-    - `t0::Float64`: initial time at state0
-    - `t::Float64`: final time
-    - `tol::Float64`: tolerance on Laguerre-correction
+    - `t0::Real`: initial time at state0
+    - `t::Real`: final time
+    - `tol::Float64`: tolerance on Laguerre-correction (absolute, on the time equation residual)
     - `maxiter::Int`: max allowed iteration allowed for Laguerre-correction
+    - `verbose::Bool`: print convergence information
+    - `stm::Bool`: also return the 6×6 state transition matrix
 
 # Returns
     - `state1`: final state `[r; v]` when `stm=false`
     - `(state1, Φ)`: state and 6×6 STM when `stm=true`
 """
 function propagate_lagrangian(
-    mu::Float64,
+    mu::Real,
     state0::Array{<:Real,1},
-    t0::Float64,
-    t::Float64,
+    t0::Real,
+    t::Real,
     tol::Float64 = 1e-14,
     maxiter::Int = 20,
     verbose::Bool = false,
     stm::Bool = false,
 )
+    mu, t0, t = Float64(mu), Float64(t0), Float64(t)
     # ------------------------------------------ #
     # SET-UP PROBLEM
     r0, v0 = state0[1:3], state0[4:6]
@@ -281,34 +284,27 @@ end
 
 
 """
-    propagate_lagrangian_nostm(
-        mu::Float64,
-        state0::Vector{Float64},
-        t0::Float64,
-        ts::Union{Vector{Float64}, LinRange{Float64}},
-        tol::Float64=1.e-14,
-        maxiter::Int=20,
-    )
+    propagate_lagrangian(mu, state0, t0, ts::AbstractVector, tol=1e-14, maxiter=20)
 
-Function computes position at future times ts, without computing STM
+Function computes states at future times `ts`, without computing STM.
 Formulation from G. Der formulation.
 
 # Arguments
-    `mu::Float64`: gravitational parameter
-    `state0::Vector{Float64}`: initial state [x,y,z,vx,vy,vz]
-    `t0::Float64`: initial time at state0
-    `t::Float64`: final time
+    `mu::Real`: gravitational parameter
+    `state0::Vector{<:Real}`: initial state [x,y,z,vx,vy,vz]
+    `t0::Real`: initial time at state0
+    `ts::AbstractVector{<:Real}`: final times
     `tol::Float64`: tolerance on Laguerre-correction, suggest 1.e-14
-    `maxiter::Int`: max allowed iteration allowed for Laguerre-correction, suggest 10
+    `maxiter::Int`: max allowed iteration allowed for Laguerre-correction, suggest 20
 
 # Returns
-    `(array)`: final state
+    `(array)`: 6×length(ts) matrix of states
 """
 function propagate_lagrangian(
-    mu::Float64,
+    mu::Real,
     state0::Array{<:Real,1},
-    t0::Float64,
-    ts::Union{Vector{Float64}, LinRange{Float64}},
+    t0::Real,
+    ts::AbstractVector{<:Real},
     tol::Float64=1.e-14,
     maxiter::Int=20,
 )
@@ -325,9 +321,10 @@ end
 """
     time_until_θ(kep, θ, μ)
 
-Time of flight from true anomaly `kep[6]` to target true anomaly `θ` (rad).
+Time of flight from true anomaly `kep[6]` forward to target true anomaly `θ` (rad).
 
-Assumes unperturbed Keplerian motion with gravitational parameter `μ`.
+Assumes unperturbed elliptic Keplerian motion with gravitational parameter `μ`.
+The result lies in `[0, period)`.
 """
 function time_until_θ(kep::Array{<:Real,1}, θ::Real, μ::Real)
     a,e,_,_,_,θ0 = kep
@@ -335,6 +332,6 @@ function time_until_θ(kep::Array{<:Real,1}, θ::Real, μ::Real)
     E = 2 * atan(sqrt((1-e)/(1+e)) * tan(θ/2))
     M0 = E0 - e * sin(E0)
     M = E - e * sin(E)
-    ΔM = M - M0
+    ΔM = mod(M - M0, 2π)
     return ΔM / sqrt(μ/a^3)
 end

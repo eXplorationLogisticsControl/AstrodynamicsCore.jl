@@ -47,3 +47,43 @@ end
     kep_circ[6] = 0.0
     @test AstrodynamicsCore.tangential_circularize(kep_circ, MU_pt) ≈ 0.0 atol = 1e-10
 end
+
+@testset "eph with nonzero epoch" begin
+    t0 = 1000.0
+    planet = AstrodynamicsCore.Planet(MU_pt, t0, RV_pt, "epoch")
+    @test AstrodynamicsCore.eph(planet, t0) ≈ RV_pt rtol = 1e-12
+    @test AstrodynamicsCore.eph(planet, t0 + 500.0) ≈
+          AstrodynamicsCore.propagate_lagrangian(MU_pt, RV_pt, 0.0, 500.0) rtol = 1e-12
+    # integer epoch/time
+    planet_int = AstrodynamicsCore.Planet(MU_pt, 0, RV_pt)
+    @test AstrodynamicsCore.eph(planet_int, 100) ≈
+          AstrodynamicsCore.propagate_lagrangian(MU_pt, RV_pt, 0.0, 100.0)
+end
+
+@testset "Planet non-elliptic period" begin
+    rv_hyp = AstrodynamicsCore.kep2rv([-25000.0, 1.4, 0.4, 0.7, 0.3, 0.1], MU_pt)
+    planet = AstrodynamicsCore.Planet(MU_pt, 0.0, rv_hyp, "hyp")
+    @test planet.period == Inf
+end
+
+@testset "time_until_θ wraps forward" begin
+    kep = [8000.0, 0.12, 0.0, 0.0, 0.0, deg2rad(10)]
+    period = 2π * sqrt(kep[1]^3 / MU_pt)
+    t_fwd = AstrodynamicsCore.time_until_θ(kep, deg2rad(300), MU_pt)
+    kep_back = copy(kep); kep_back[6] = deg2rad(300)
+    t_back = AstrodynamicsCore.time_until_θ(kep_back, deg2rad(10), MU_pt)
+    @test 0 < t_fwd < period
+    @test t_fwd + t_back ≈ period rtol = 1e-12
+    kep[6] = deg2rad(170)
+    @test 0 < AstrodynamicsCore.time_until_θ(kep, deg2rad(190), MU_pt) < period / 2
+end
+
+@testset "tangential_circularize at perigee" begin
+    a, e = 8000.0, 0.12
+    rp = a * (1 - e)
+    ΔV = AstrodynamicsCore.tangential_circularize([a, e, 0.0, 0.0, 0.0, 0.0], MU_pt)
+    @test ΔV ≈ sqrt(MU_pt / rp) - sqrt(MU_pt * (2 / rp - 1 / a)) rtol = 1e-12
+    @test ΔV < 0
+    @test_throws ArgumentError AstrodynamicsCore.tangential_circularize(
+        [a, e, 0.0, 0.0, 0.0, deg2rad(45)], MU_pt)
+end

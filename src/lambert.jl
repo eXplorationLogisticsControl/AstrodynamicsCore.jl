@@ -28,8 +28,10 @@ end
 Multi-branch Lambert solution returned when `m > 0`.
 
 Contains up to `2 * Nmax + 1` velocity pairs (`v1`, `v2` as vectors of vectors),
-together with the solved `x` variable, revolution count `revs`, and branch label
-`branch` (`:zero`, `:left`, or `:right`) per solution.
+together with the solved `x` variable, revolution count `revs`, branch label
+`branch` (`:zero`, `:left`, or `:right`), and convergence flag `converged` per solution.
+Branches that did not converge have `NaN` velocities. `exitflag` is `1` when the
+0-revolution branch converged; check `converged` for the multi-revolution branches.
 """
 struct LambertMultiResults <: AbstractLambertOut
     μ::Float64
@@ -41,6 +43,7 @@ struct LambertMultiResults <: AbstractLambertOut
     x::Vector{Float64}
     revs::Vector{Int}
     branch::Vector{Symbol}
+    converged::Vector{Bool}
     exitflag::Int
 end
 
@@ -65,9 +68,10 @@ function Base.show(io::IO, out::LambertMultiResults)
     @printf(io, "   Exitflag    : %d\n", out.exitflag)
     @printf(io, "   TOF         : %1.4e\n", out.tof)
     @printf(io, "   Solutions   : %d\n", length(out.v1))
-    @printf(io, "   Revolutions : %d\n", out.revs[1])
+    @printf(io, "   Revolutions : %d\n", maximum(out.revs))
     for k in eachindex(out.v1)
-        @printf(io, "   [%d] rev = %d, branch = %s, x = %1.6e\n", k, out.revs[k], out.branch[k], out.x[k])
+        @printf(io, "   [%d] rev = %d, branch = %s, converged = %s, x = %1.6e\n",
+            k, out.revs[k], out.branch[k], out.converged[k], out.x[k])
         @printf(io, "       v1 : %1.4e %1.4e %1.4e\n", out.v1[k][1], out.v1[k][2], out.v1[k][3])
         @printf(io, "       v2 : %1.4e %1.4e %1.4e\n", out.v2[k][1], out.v2[k][2], out.v2[k][3])
     end
@@ -327,9 +331,9 @@ function _solve_lambert_branches(
 
     v1_list = Vector{Vector{Float64}}(undef, nsol)
     v2_list = Vector{Vector{Float64}}(undef, nsol)
+    converged = errs .<= tol
     for k in 1:nsol
-        eps_k = k == 1 ? tol : tol
-        if errs[k] <= eps_k
+        if converged[k]
             v1_list[k], v2_list[k] = _lambert_velocities_from_x(xs[k], geom, μ)
         else
             v1_list[k] = fill(NaN, 3)
@@ -337,8 +341,8 @@ function _solve_lambert_branches(
         end
     end
 
-    exitflag = errs[1] <= tol ? 1 : 0
-    return Nmax, xs, v1_list, v2_list, revs, branches, exitflag
+    exitflag = converged[1] ? 1 : 0
+    return Nmax, xs, v1_list, v2_list, revs, branches, converged, exitflag
 end
 
 
@@ -363,7 +367,8 @@ Fast Lambert algorithm via Dario Izzo's method (kep3 port).
 - `m::Int`: maximum number of full revolutions (kep3 `multi_revs`)
 - `μ::Float64`: gravitational parameter
 - `cw::Bool`: retrograde (clockwise) transfer when `true`
-- `tol::Float64`: unused legacy keyword (kep3 tolerances are fixed internally)
+- `tol::Float64`: Householder convergence tolerance on the step in `x`; a branch whose
+  last step exceeds `tol` is reported as failed (`NaN` velocities)
 - `maxiter::Int`: maximum Householder iterations per branch
 
 # Returns
@@ -392,7 +397,7 @@ function lambert(
     end
 
     geom = _lambert_geometry(r1_vec, r2_vec, cw)
-    Nmax, xs, v1_list, v2_list, revs, branches, exitflag =_solve_lambert_branches(geom, μ, tof, m; maxiter=maxiter, tol=tol)
+    Nmax, xs, v1_list, v2_list, revs, branches, converged, exitflag = _solve_lambert_branches(geom, μ, tof, m; maxiter=maxiter, tol=tol)
 
     if m == 0
         if exitflag == 0
@@ -419,6 +424,7 @@ function lambert(
         xs,
         revs,
         branches,
+        converged,
         exitflag,
     )
 end
@@ -448,6 +454,8 @@ Jacobian support is limited to the single 0-revolution solution (`m == 0`).
 - `LambertResults`: Lambert solution
 - `Matrix{Float64}`: 6×2 matrix of dv/dt
 - `Matrix{Float64}`: 6×6 matrix of dv/dr
+
+If the Lambert solve fails (`exitflag == 0`), both matrices are filled with `NaN`.
 """
 function lambert_jac(
     r1_vec::Vector,
@@ -463,7 +471,7 @@ function lambert_jac(
 
     res = lambert(r1_vec, r2_vec, tof, m, μ, cw; tol=tol, maxiter=maxiter)
     if res.exitflag == 0
-        return res, NaN, NaN
+        return res, fill(NaN, 6, 2), fill(NaN, 6, 6)
     end
 
     v1_vec = res.v1
@@ -477,7 +485,8 @@ function lambert_jac(
     smu = sqrt(μ)
 
     cos_dnu = dot(r1_vec, r2_vec) / r1n / r2n
-    sin_dnu = sign(dot(cross(r1_vec, r2_vec), k)) * sqrt(1 - cos_dnu^2)
+    # transfer angle is measured in the direction of motion, so it flips for cw transfers
+    sin_dnu = (cw ? -1 : 1) * sign(dot(cross(r1_vec, r2_vec), k)) * sqrt(1 - cos_dnu^2)
 
     energy = v1n^2 / 2 - μ / r1n
     a = -μ / 2 / energy

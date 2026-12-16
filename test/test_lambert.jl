@@ -125,3 +125,47 @@ end
         @test dv_dr ≈ dv_dr_fd atol=1e-8 rtol=1e-8
     end
 end
+
+
+@testset "lambert_jacobians_cw" begin
+    r1vec = [0.79, 0.0, 0.0]
+    r2vec = [-0.6, -0.17, 0.015]
+    mu = 1.0
+    f(r1, r2, tof) = (res = AstrodynamicsCore.lambert(r1, r2, tof, 0, mu, true); vcat(res.v1, res.v2))
+    for tof in (1.5, 3.0, 6.0)
+        res, dv_dt, dv_dr = AstrodynamicsCore.lambert_jac(r1vec, r2vec, tof, 0, mu, true)
+        @test res.exitflag == 1
+        h = fd_step(tof)
+        @test dv_dt[:, 2] ≈ (f(r1vec, r2vec, tof + h) - f(r1vec, r2vec, tof - h)) / (2h) atol = 1e-8 rtol = 1e-8
+        r = vcat(r1vec, r2vec)
+        dv_dr_fd = zeros(6, 6)
+        for j in 1:6
+            hj = fd_step(r[j])
+            rp = copy(r); rp[j] += hj
+            rm = copy(r); rm[j] -= hj
+            dv_dr_fd[:, j] = (f(rp[1:3], rp[4:6], tof) - f(rm[1:3], rm[4:6], tof)) / (2hj)
+        end
+        @test dv_dr ≈ dv_dr_fd atol = 1e-8 rtol = 1e-8
+    end
+end
+
+
+@testset "lambert_jac failure returns NaN matrices" begin
+    res, dv_dt, dv_dr = AstrodynamicsCore.lambert_jac([0.79, 0.0, 0.0], [-0.6, -0.17, 0.015], 3.0, 0, 1.0; maxiter = 0)
+    @test res.exitflag == 0
+    @test size(dv_dt) == (6, 2) && all(isnan, dv_dt)
+    @test size(dv_dr) == (6, 6) && all(isnan, dv_dr)
+end
+
+
+@testset "lambert_multi_rev converged flags and show" begin
+    res = AstrodynamicsCore.lambert([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 8.0, 1, 1.0)
+    @test res.converged == [true, true, true]
+    io = IOBuffer()
+    show(io, res)
+    @test occursin("Revolutions : 1", String(take!(io)))
+
+    res_fail = AstrodynamicsCore.lambert([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 8.0, 1, 1.0; maxiter = 0)
+    @test res_fail.converged == [false, false, false]
+    @test all(v -> all(isnan, v), res_fail.v1)
+end

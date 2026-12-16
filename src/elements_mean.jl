@@ -11,6 +11,10 @@ Use:
 - `direction = +1`: convert mean to osculating.
 
 `kep = [a,e,i,Ω,ω,M]` where `M` is the mean anomaly
+
+The first-order theory is singular at the critical inclinations (cos²i = 1/5,
+i ≈ 63.43° and 116.57°) and loses accuracy close to them; a `DomainError` is thrown
+when the map breaks down there.
 """
 function _osc_mean_first_order_map_j2(
     direction::Real,
@@ -44,7 +48,10 @@ function _osc_mean_first_order_map_j2(
     de4 = -g2_p * (1 - cos(inc)^2) * (3 * cos(2w + nu) + cos(2w + 3nu))
     de = de1 + η^2 / 2 * (de2 + de3 + de4)
 
-    di1 = -(ecc * de1) / (η^2 * tan(inc))
+    # -(ecc * de1) / (η^2 * tan(inc)), rewritten using
+    # 1 - 11c² - 40c⁴/(1-5c²) = (1-c²)(1-15c²)/(1-5c²) so it stays finite at inc = 0
+    di1 = -(g2_p / 8) * ecc^2 * sin(inc) * cos(inc) *
+          ((1 - 15 * cos(inc)^2) / (1 - 5 * cos(inc)^2)) * cos(2w)
     di2 = (g2_p / 2) * cos(inc) * sqrt(1 - cos(inc)^2) * (
         3 * cos(2w + 2nu) + 3 * ecc * cos(2w + nu) + ecc * cos(2w + 3nu)
     )
@@ -105,7 +112,11 @@ function _osc_mean_first_order_map_j2(
         3 * (1 - cos(inc)^2) * a_r^3 * cos(2w + 2nu)
     )
     eO = sqrt(d1^2 + d2^2)
-    iO = 2 * asin(sqrt(d3^2 + d4^2))
+    sin_half_iO = sqrt(d3^2 + d4^2)
+    if !(isfinite(sin_half_iO) && sin_half_iO <= 1) || !isfinite(eO)
+        throw(DomainError(inc, "first-order J2 mean/osculating map is singular near the critical inclination"))
+    end
+    iO = 2 * asin(sin_half_iO)
     OmO = mod(atan(d3, d4), 2π)
     MO = mod(atan(d1, d2), 2π)
     wO = mod(dL - MO - OmO, 2π)
@@ -122,7 +133,8 @@ end
     kep_osc2mean(osc_kep, Re, J2)
 
 Convert osculating Keplerian elements to mean elements under J2 using the
-first-order map from Schaub Appendix G.
+first-order map from Schaub Appendix G. Throws a `DomainError` near the critical
+inclination, where the first-order theory is singular.
 """
 function kep_osc2mean(osc_kep::AbstractVector{<:Real}, Re::Real, J2::Real)
     return _osc_mean_first_order_map_j2(-1, osc_kep, Re, J2)
@@ -133,7 +145,8 @@ end
     kep_mean2osc(mean_kep, Re, J2)
 
 Convert mean Keplerian elements to osculating elements under J2 using the
-first-order map from Schaub Appendix G.
+first-order map from Schaub Appendix G. Throws a `DomainError` near the critical
+inclination, where the first-order theory is singular.
 """
 function kep_mean2osc(mean_kep::AbstractVector{<:Real}, Re::Real, J2::Real)
     return _osc_mean_first_order_map_j2(1, mean_kep, Re, J2)

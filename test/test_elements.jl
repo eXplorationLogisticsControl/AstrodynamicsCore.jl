@@ -133,3 +133,13 @@ end
     rv_pf = AstrodynamicsCore.kep2rv_perifocal(kep_hyp, MU)
     @test length(rv_pf) == 6
 end
+
+@testset "mee2kep equatorial eccentric" begin
+    MU = 398600.435507
+    for kep in ([8000.0, 0.2, 0.0, 0.0, deg2rad(60), deg2rad(30)],
+                [8000.0, 0.2, 0.0, deg2rad(40), deg2rad(60), deg2rad(30)],
+                [8000.0, 0.0, 0.0, 0.0, 0.0, deg2rad(30)])
+        kep_back = AstrodynamicsCore.mee2kep(AstrodynamicsCore.kep2mee(kep))
+        @test AstrodynamicsCore.kep2rv(kep_back, MU) ≈ AstrodynamicsCore.kep2rv(kep, MU) rtol = 1e-10
+    end
+end

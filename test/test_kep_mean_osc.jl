@@ -44,3 +44,16 @@ end
     @test osc_coe_back[1] ≈ osc_coe[1] rtol = 1e-7
     @test osc_coe_back[2:end] ≈ osc_coe[2:end] atol = 1e-7
 end
+
+@testset "kep mean/osc equatorial and critical inclination" begin
+    for f in (AstrodynamicsCore.kep_osc2mean, AstrodynamicsCore.kep_mean2osc)
+        k0 = f([7000.0, 0.01, 0.0, 0.1, 0.2, 0.3], Re_test, J2_test)
+        k1 = f([7000.0, 0.01, 1e-9, 0.1, 0.2, 0.3], Re_test, J2_test)
+        @test all(isfinite, k0)
+        @test k0[1:3] ≈ k1[1:3] atol = 1e-8
+        # Ω is undefined at i = 0, but the longitude of periapsis is continuous
+        @test mod(k0[4] + k0[5] - k1[4] - k1[5] + π, 2π) - π ≈ 0 atol = 1e-8
+        @test k0[6] ≈ k1[6] atol = 1e-8
+        @test_throws DomainError f([7000.0, 0.01, acos(sqrt(1 / 5)), 0.1, 0.2, 0.3], Re_test, J2_test)
+    end
+end

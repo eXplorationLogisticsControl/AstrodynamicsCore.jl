@@ -142,8 +142,14 @@ function mee2kep(mee::Array{<:Real,1})
     e = sqrt(f^2 + g^2)
     a = p / (1 - e^2)
     i = atan(2*sqrt(h^2+k^2), 1-h^2-k^2)
-    Ω = atan(k,h)
-    ω = atan(g*h-f*k, f*h+g*k)
+    if iszero(h) && iszero(k)
+        # equatorial: Ω is undefined, take Ω = 0 so ω is the longitude of periapsis
+        Ω = zero(i)
+        ω = atan(g, f)
+    else
+        Ω = atan(k,h)
+        ω = atan(g*h-f*k, f*h+g*k)
+    end
     θ = l - Ω - ω
     return [a,e,i,Ω,ω,θ]
 end

@@ -104,3 +104,68 @@ end
     @test norm(rv1[1:3]) > 0
 end
 
+
+@testset "hypertrig_c hyperbolic branch" begin
+    for z in (-4.0, -1e-3, -25.0)
+        @test AstrodynamicsCore.hypertrig_c(z) ≈ (cosh(sqrt(-z)) - 1) / (-z) rtol = 1e-14
+    end
+    # continuity across the series/closed-form switch
+    @test AstrodynamicsCore.hypertrig_c(-1.0001e-6) ≈ AstrodynamicsCore.hypertrig_c(-0.9999e-6) rtol = 1e-9
+end
+
+@testset "propagate_lagrangian hyperbolic accuracy" begin
+    MU = 398600.435507
+    kep_hyp = [-25000.0, 1.4, deg2rad(25), deg2rad(40), deg2rad(15), deg2rad(5)]
+    rv0 = AstrodynamicsCore.kep2rv(kep_hyp, MU)
+    Δt = 2000.0
+    rv1 = AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0.0, Δt)
+
+    # independent solution via the hyperbolic Kepler equation
+    a, e, θ0 = kep_hyp[1], kep_hyp[2], kep_hyp[6]
+    H0 = 2atanh(sqrt((e - 1) / (e + 1)) * tan(θ0 / 2))
+    N1 = e * sinh(H0) - H0 + sqrt(MU / (-a)^3) * Δt
+    H = N1
+    for _ in 1:50
+        H -= (e * sinh(H) - H - N1) / (e * cosh(H) - 1)
+    end
+    θ1 = 2atan(sqrt((e + 1) / (e - 1)) * tanh(H / 2))
+    rv_ref = AstrodynamicsCore.kep2rv([kep_hyp[1:5]; θ1], MU)
+    @test rv1 ≈ rv_ref rtol = 1e-10
+
+    energy(rv) = norm(rv[4:6])^2 / 2 - MU / norm(rv[1:3])
+    @test energy(rv1) ≈ energy(rv0) rtol = 1e-12
+end
+
+@testset "propagate_lagrangian stm vs finite differences" begin
+    MU = 398600.435507
+    J = [zeros(3, 3) I; -I zeros(3, 3)]
+    cases = [
+        ([8000.0, 0.12, deg2rad(85), deg2rad(240), deg2rad(200), deg2rad(130)], 1000.0),
+        ([8000.0, 0.12, deg2rad(85), deg2rad(240), deg2rad(200), deg2rad(130)], 5000.0),
+        ([-25000.0, 1.4, deg2rad(25), deg2rad(40), deg2rad(15), deg2rad(5)], 2000.0),
+    ]
+    for (kep, Δt) in cases
+        rv0 = AstrodynamicsCore.kep2rv(kep, MU)
+        _, Φ = AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0.0, Δt, 1e-14, 20, false, true)
+        Φfd = zeros(6, 6)
+        for j in 1:6
+            h = j <= 3 ? 1e-3 : 1e-6
+            rp = copy(rv0); rp[j] += h
+            rm = copy(rv0); rm[j] -= h
+            Φfd[:, j] = (AstrodynamicsCore.propagate_lagrangian(MU, rp, 0.0, Δt) -
+                         AstrodynamicsCore.propagate_lagrangian(MU, rm, 0.0, Δt)) / (2h)
+        end
+        for blk in ((1:3, 1:3), (1:3, 4:6), (4:6, 1:3), (4:6, 4:6))
+            @test Φ[blk...] ≈ Φfd[blk...] rtol = 1e-6
+        end
+        @test Φ' * J * Φ ≈ J atol = 1e-8
+    end
+end
+
+@testset "propagate_lagrangian accepts non-Float64 times" begin
+    MU = 398600.435507
+    rv0 = AstrodynamicsCore.kep2rv([8000.0, 0.12, 0.3, 0.4, 0.5, 0.6], MU)
+    @test AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0, 100) ≈
+          AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0.0, 100.0)
+    @test size(AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0, [0, 50, 100])) == (6, 3)
+end

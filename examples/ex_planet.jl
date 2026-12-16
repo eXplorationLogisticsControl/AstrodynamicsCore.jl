@@ -10,6 +10,7 @@ DU = 6378.137
 VU = sqrt(GM / DU)
 
 MU = 1.0
+t0 = 0.0
 
 LAT = deg2rad(23)
 LON = deg2rad(0.0)
