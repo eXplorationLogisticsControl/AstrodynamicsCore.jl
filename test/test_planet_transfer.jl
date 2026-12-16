@@ -87,3 +87,20 @@ end
     @test_throws ArgumentError AstrodynamicsCore.tangential_circularize(
         [a, e, 0.0, 0.0, 0.0, deg2rad(45)], MU_pt)
 end
+
+@testset "time_until_θ same angle up to round-off" begin
+    for θ0 in (0.0, 0.3, 1.7, 2.9, -2.0)
+        kep = [8000.0, 0.12, 0.0, 0.0, 0.0, θ0]
+        @test AstrodynamicsCore.time_until_θ(kep, θ0 + 2π, MU_pt) ≈ 0.0 atol = 1e-9
+        @test AstrodynamicsCore.time_until_θ(kep, θ0 - 2π, MU_pt) ≈ 0.0 atol = 1e-9
+    end
+end
+
+@testset "tangential_circularize on numerically circular orbits" begin
+    for φ in range(0, 2π, length = 37)
+        r = 7000.0
+        rv = [r * cos(φ), r * sin(φ), 0.0, -sqrt(MU_pt / r) * sin(φ), sqrt(MU_pt / r) * cos(φ), 0.0]
+        kep = AstrodynamicsCore.rv2kep(rv, MU_pt)   # e is round-off, θ arbitrary
+        @test AstrodynamicsCore.tangential_circularize(kep, MU_pt) ≈ 0.0 atol = 1e-8
+    end
+end

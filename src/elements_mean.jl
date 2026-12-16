@@ -12,9 +12,10 @@ Use:
 
 `kep = [a,e,i,Ω,ω,M]` where `M` is the mean anomaly
 
-The first-order theory is singular at the critical inclinations (cos²i = 1/5,
-i ≈ 63.43° and 116.57°) and loses accuracy close to them; a `DomainError` is thrown
-when the map breaks down there.
+The inclination must lie in [0, π]. The first-order theory is singular at the critical
+inclinations (cos²i = 1/5, i ≈ 63.43° and 116.57°) and loses accuracy close to them, and
+this element set is singular for retrograde equatorial orbits (i → π); a `DomainError`
+is thrown when the map breaks down there.
 """
 function _osc_mean_first_order_map_j2(
     direction::Real,
@@ -24,7 +25,7 @@ function _osc_mean_first_order_map_j2(
 )
     @assert length(kep) == 6 "Keplerian elements must be a length-6 vector"
     a, ecc, inc, Om, w, M = kep
-    inc = mod(inc, π)
+    0 <= inc <= π || throw(DomainError(inc, "inclination must lie in [0, π]"))
     Om = _wrap_to_pi(Om)
     w = _wrap_to_pi(w)
     M = _wrap_to_pi(M)
@@ -114,7 +115,10 @@ function _osc_mean_first_order_map_j2(
     eO = sqrt(d1^2 + d2^2)
     sin_half_iO = sqrt(d3^2 + d4^2)
     if !(isfinite(sin_half_iO) && sin_half_iO <= 1) || !isfinite(eO)
-        throw(DomainError(inc, "first-order J2 mean/osculating map is singular near the critical inclination"))
+        msg = inc > 3π / 4 ?
+            "first-order J2 mean/osculating map is singular for near-retrograde-equatorial orbits (i → π)" :
+            "first-order J2 mean/osculating map is singular near the critical inclination"
+        throw(DomainError(inc, msg))
     end
     iO = 2 * asin(sin_half_iO)
     OmO = mod(atan(d3, d4), 2π)
@@ -134,7 +138,7 @@ end
 
 Convert osculating Keplerian elements to mean elements under J2 using the
 first-order map from Schaub Appendix G. Throws a `DomainError` near the critical
-inclination, where the first-order theory is singular.
+inclination or for near-retrograde-equatorial orbits, where the map is singular.
 """
 function kep_osc2mean(osc_kep::AbstractVector{<:Real}, Re::Real, J2::Real)
     return _osc_mean_first_order_map_j2(-1, osc_kep, Re, J2)
@@ -146,7 +150,7 @@ end
 
 Convert mean Keplerian elements to osculating elements under J2 using the
 first-order map from Schaub Appendix G. Throws a `DomainError` near the critical
-inclination, where the first-order theory is singular.
+inclination or for near-retrograde-equatorial orbits, where the map is singular.
 """
 function kep_mean2osc(mean_kep::AbstractVector{<:Real}, Re::Real, J2::Real)
     return _osc_mean_first_order_map_j2(1, mean_kep, Re, J2)

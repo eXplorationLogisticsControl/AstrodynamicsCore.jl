@@ -169,3 +169,46 @@ end
           AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0.0, 100.0)
     @test size(AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0, [0, 50, 100])) == (6, 3)
 end
+
+@testset "propagate_lagrangian hyperbolic long arcs" begin
+    MU = 398600.435507
+    # reference: hyperbolic Kepler equation solved in BigFloat
+    function hyp_ref(kep, dt)
+        a, e, θ0 = big(kep[1]), big(kep[2]), big(kep[6])
+        H0 = 2atanh(sqrt((e - 1) / (e + 1)) * tan(θ0 / 2))
+        N1 = e * sinh(H0) - H0 + sqrt(big(MU) / (-a)^3) * dt
+        H = asinh(N1 / e)
+        for _ in 1:200
+            H -= (e * sinh(H) - H - N1) / (e * cosh(H) - 1)
+        end
+        θ1 = 2atan(sqrt((e + 1) / (e - 1)) * tanh(H / 2))
+        return AstrodynamicsCore.kep2rv([kep[1:5]; Float64(θ1)], MU)
+    end
+    cases = [
+        ([-25000.0, 1.4, deg2rad(25), deg2rad(40), deg2rad(15), deg2rad(5)], (1e5, 1e6, -1e6, 3.15e7)),
+        ([6678 / (1 - 1.25), 1.25, 0.5, 0.2, 0.3, 0.0], (8.64e5, 2.592e6, -8.64e5, 3.15e7)),
+        ([6678 / (1 - 1.5), 1.5, 0.5, 0.2, 0.3, 0.0], (8.64e5, -8.64e5)),
+    ]
+    for (kep, dts) in cases
+        rv0 = AstrodynamicsCore.kep2rv(kep, MU)
+        for dt in dts
+            rv1 = AstrodynamicsCore.propagate_lagrangian(MU, rv0, 0.0, dt)
+            @test rv1 ≈ hyp_ref(kep, dt) rtol = 1e-9
+        end
+    end
+end
+
+@testset "propagate_lagrangian continuous across parabolic" begin
+    # states and STMs either side of e = 1 must agree to O(δ); a bad starting guess on the
+    # hyperbolic side shows up as an O(1) jump
+    MU = 398600.435507
+    rp = 6678.0
+    for δ in (1e-7, 1e-6), dt in (600.0, 3600.0, -3600.0)
+        rv_ell = AstrodynamicsCore.kep2rv([rp / δ, 1 - δ, 0.5, 0.1, 0.2, 0.3], MU)
+        rv_hyp = AstrodynamicsCore.kep2rv([-rp / δ, 1 + δ, 0.5, 0.1, 0.2, 0.3], MU)
+        s_ell, Φ_ell = AstrodynamicsCore.propagate_lagrangian(MU, rv_ell, 0.0, dt, 1e-14, 20, false, true)
+        s_hyp, Φ_hyp = AstrodynamicsCore.propagate_lagrangian(MU, rv_hyp, 0.0, dt, 1e-14, 20, false, true)
+        @test norm(s_hyp - s_ell) / norm(s_ell) < 1e-4
+        @test norm(Φ_hyp - Φ_ell) / norm(Φ_ell) < 1e-3
+    end
+end

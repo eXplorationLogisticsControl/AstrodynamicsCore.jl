@@ -57,3 +57,15 @@ end
         @test_throws DomainError f([7000.0, 0.01, acos(sqrt(1 / 5)), 0.1, 0.2, 0.3], Re_test, J2_test)
     end
 end
+
+@testset "kep mean/osc inclination domain" begin
+    for f in (AstrodynamicsCore.kep_osc2mean, AstrodynamicsCore.kep_mean2osc)
+        # retrograde equatorial is singular in this element set: must not silently return i = 0
+        @test_throws DomainError f([7000.0, 0.01, π, 0.4, 0.5, 0.6], Re_test, J2_test)
+        @test_throws DomainError f([7000.0, 0.01, -0.1, 0.4, 0.5, 0.6], Re_test, J2_test)
+        @test_throws DomainError f([7000.0, 0.01, 3.5, 0.4, 0.5, 0.6], Re_test, J2_test)
+        # ordinary retrograde orbits still work
+        k = f([7000.0, 0.01, deg2rad(98), 0.4, 0.5, 0.6], Re_test, J2_test)
+        @test all(isfinite, k) && k[3] > π / 2
+    end
+end

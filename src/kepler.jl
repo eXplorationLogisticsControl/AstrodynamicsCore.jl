@@ -192,19 +192,34 @@ function propagate_lagrangian(
     # ------------------------------------------ #
     # SET-UP PROBLEM
     r0, v0 = state0[1:3], state0[4:6]
-    sma, ecc, _, _, _, _ = rv2kep(state0, mu)
-    alpha = 1.0 / sma
+    alpha = 2 / norm(r0) - dot(v0, v0) / mu   # 1/a
     sigma0 = dot(r0, v0) / sqrt(mu)
 
     # ------------------------------------------ #
     # ITERATION WITH LAGUERRE-CONWAY METHOD
-    # initial guess based on eccentricity
-    if ecc < 1
+    # initial guess based on orbit type (Vallado, Algorithm 8)
+    if alpha > 0
         # initial guess for circular or elliptical case
         x0 = alpha * sqrt(mu) * (t - t0)
     else
-        # initial guess for parabola or hyperbola
+        # fallback guess for parabola
         x0 = sqrt(mu) * (t - t0) / (10 * norm(r0))
+        if alpha < 0 && t != t0
+            # hyperbola: log-based guess keeps x (and cosh(sqrt(-alpha) x)) in range for long
+            # arcs, but is poor near-parabolic (alpha -> 0-), where the simple guess works;
+            # start from whichever has the smaller time-equation residual
+            sdt = sign(t - t0)
+            arg = (-2 * mu * alpha * (t - t0)) /
+                  (dot(r0, v0) + sdt * sqrt(-mu / alpha) * (1 - norm(r0) * alpha))
+            if isfinite(arg) && arg > 0
+                x_log = sdt * sqrt(-1 / alpha) * log(arg)
+                F_simple = kepler_der_residual(x0, alpha, t, t0, mu, norm(r0), sigma0)[1]
+                F_log = kepler_der_residual(x_log, alpha, t, t0, mu, norm(r0), sigma0)[1]
+                if isfinite(F_log) && !(abs(F_simple) <= abs(F_log))
+                    x0 = x_log
+                end
+            end
+        end
     end
     x1 = x0    # FIXME - is this the best syntax...?
     # initialize iteratation
@@ -333,5 +348,8 @@ function time_until_θ(kep::Array{<:Real,1}, θ::Real, μ::Real)
     M0 = E0 - e * sin(E0)
     M = E - e * sin(E)
     ΔM = mod(M - M0, 2π)
+    if 2π - ΔM < 1e-12
+        ΔM = zero(ΔM)   # θ ≡ θ0 up to round-off: already there, not a full revolution
+    end
     return ΔM / sqrt(μ/a^3)
 end
